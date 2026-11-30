@@ -1,0 +1,148 @@
+name: kestrel
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kestrel}
+      POSTGRES_USER: ${POSTGRES_USER:-kestrel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-kestrel}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-kestrel}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-local-dev-only}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "127.0.0.1:${CLICKHOUSE_HTTP_HOST_PORT:-18123}:8123"
+      - "127.0.0.1:${CLICKHOUSE_NATIVE_HOST_PORT:-19000}:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./infra/clickhouse/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$${CLICKHOUSE_USER}\" --password \"$${CLICKHOUSE_PASSWORD}\" --query 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-local-dev-only}
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-16379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  backend:
+    profiles: ["app"]
+    image: kestrel-backend:dev
+    build:
+      context: ./src/backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-kestrel}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-kestrel}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-local-dev-only}
+      KESTREL_CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-kestrel}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-kestrel}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-local-dev-only}
+      KESTREL_JWT_SECRET: ${JWT_SECRET:-local-dev-only-change-before-deploy-1234567890}
+      KESTREL_ROLE: query
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db,redis,clickHouse
+    ports:
+      - "127.0.0.1:${BACKEND_HOST_PORT:-18080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ingest:
+    profiles: ["app"]
+    image: kestrel-backend:dev
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-kestrel}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-kestrel}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-local-dev-only}
+      KESTREL_CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-kestrel}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-kestrel}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-local-dev-only}
+      KESTREL_JWT_SECRET: ${JWT_SECRET:-local-dev-only-change-before-deploy-1234567890}
+      KESTREL_ROLE: ingest
+    ports:
+      - "127.0.0.1:${INGEST_HOST_PORT:-18081}:8080"
+    depends_on:
+      backend:
+        condition: service_started
+
+  worker:
+    profiles: ["app"]
+    image: kestrel-backend:dev
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-kestrel}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-kestrel}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-local-dev-only}
+      KESTREL_CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-kestrel}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-kestrel}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-local-dev-only}
+      KESTREL_JWT_SECRET: ${JWT_SECRET:-local-dev-only-change-before-deploy-1234567890}
+      KESTREL_ROLE: worker
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db,redis,clickHouse
+      KESTREL_TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      KESTREL_TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:-https://api.telegram.org}
+    depends_on:
+      backend:
+        condition: service_started
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ./src/frontend
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8080
+      FRONTEND_PUBLIC_ORIGIN: http://127.0.0.1:${FRONTEND_HOST_PORT:-13000}
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-13000}:3000"
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  clickhouse_data:
+  redis_data:
+

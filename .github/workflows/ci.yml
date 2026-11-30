@@ -1,0 +1,32 @@
+name: Phase 1 checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, json
+          coverage: none
+      - name: Install acceptance tools
+        run: sudo apt-get update && sudo apt-get install -y jq uuid-runtime
+      - name: Run Phase 1 checks
+        run: bash scripts/check-ci.sh
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose --profile app logs --no-color --tail=100 || true

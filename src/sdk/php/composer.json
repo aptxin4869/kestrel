@@ -1,0 +1,27 @@
+{
+  "name": "kestrel/php-sdk",
+  "description": "KESTREL log ingestion SDK for PHP and Laravel",
+  "license": "proprietary",
+  "type": "library",
+  "require": {
+    "php": "^8.2",
+    "ext-curl": "*",
+    "ext-json": "*"
+  },
+  "suggest": {
+    "laravel/framework": "Enables automatic service provider registration and request-end flushing"
+  },
+  "autoload": {
+    "psr-4": {
+      "Kestrel\\Sdk\\": "src/"
+    }
+  },
+  "extra": {
+    "laravel": {
+      "providers": ["Kestrel\\Sdk\\Laravel\\KestrelServiceProvider"]
+    }
+  },
+  "scripts": {
+    "test": "php tests/run.php"
+  }
+}

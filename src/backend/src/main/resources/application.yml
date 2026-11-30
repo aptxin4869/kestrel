@@ -1,0 +1,48 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: kestrel-backend
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:15432/kestrel}
+    username: ${SPRING_DATASOURCE_USERNAME:kestrel}
+    password: ${SPRING_DATASOURCE_PASSWORD:local-dev-only}
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:16379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:local-dev-only}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,db,redis
+
+kestrel:
+  role: ${KESTREL_ROLE:query}
+  jwt:
+    secret: ${KESTREL_JWT_SECRET}
+  clickhouse:
+    url: ${KESTREL_CLICKHOUSE_URL:http://localhost:18123}
+    database: ${CLICKHOUSE_DB:kestrel}
+    username: ${CLICKHOUSE_USER:kestrel}
+    password: ${CLICKHOUSE_PASSWORD:local-dev-only}
+  telegram:
+    base-url: ${KESTREL_TELEGRAM_API_BASE_URL:https://api.telegram.org}
+    bot-token: ${KESTREL_TELEGRAM_BOT_TOKEN:}

@@ -1,0 +1,12 @@
+.env
+.next/
+node_modules/
+vendor/
+target/
+build/
+dist/
+coverage/
+.idea/
+.DS_Store
+*.log
+

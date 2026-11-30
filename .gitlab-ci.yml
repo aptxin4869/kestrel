@@ -1,0 +1,18 @@
+stages:
+  - verify
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+
+phase1-checks:
+  stage: verify
+  tags:
+    - kestrel-shell
+  resource_group: kestrel-phase1
+  timeout: 1h
+  script:
+    - bash scripts/check-ci.sh
+  after_script:
+    - if [ "$CI_JOB_STATUS" != success ]; then docker compose --profile app logs --no-color --tail=100 || true; fi
